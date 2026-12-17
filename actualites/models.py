@@ -1,6 +1,5 @@
 from django.db import models
 
-# Create your models here.
 class Lieu(models.Model):
     TYPE_CHOICES = [
             ("ville", "Ville"),
@@ -9,6 +8,7 @@ class Lieu(models.Model):
     nom_fr = models.CharField(max_length=100)
     type = models.CharField(max_length=5,choices=TYPE_CHOICES)
     nom_ar = models.CharField(max_length=100,blank=True)
+    alias = models.TextField(blank=True)
     latitude = models.FloatField()
     longitude = models.FloatField()
     def __str__(self):

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>Carte de l'actualité</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <style>#carte { height: 500px; }</style>
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+</head>
+<body>
+    <h1>Carte de l'actualité du Maroc</h1>
+    <div id="carte"></div>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  const carte = L.map("carte").setView([31.8, -7.1], 6);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png").addTo(carte);
+</script>
+</body>
+</html>

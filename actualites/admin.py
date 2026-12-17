@@ -1,6 +1,11 @@
 from django.contrib import admin
-
-# Register your models here.
 from .models import Lieu, Article
-admin.site.register(Lieu)
+
+
+class LieuAdmin(admin.ModelAdmin):
+    search_fields = ["nom_fr"]
+    list_display = ["nom_fr", "type", "latitude", "longitude"]
+
+
+admin.site.register(Lieu, LieuAdmin)
 admin.site.register(Article)
