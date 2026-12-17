@@ -1,5 +1,4 @@
-from django.shortcuts import render
-from django.db.models import Count
+from django.db.models import Count, Max
 from django.http import JsonResponse
 from django.shortcuts import render
 from .models import Lieu, Article
@@ -24,5 +23,10 @@ def articles_lieu_api(request, lieu_id):
     return JsonResponse(list(articles), safe=False)
 
 def carte(request):
-    return render(request, "carte.html")
+    # Infos affichées dans la légende : nombre d'articles et date du plus récent
+    contexte = {
+        "nb_articles": Article.objects.count(),
+        "derniere_maj": Article.objects.aggregate(d=Max("date_publication"))["d"],
+    }
+    return render(request, "carte.html", contexte)
 

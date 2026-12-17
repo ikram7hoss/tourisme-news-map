@@ -3,6 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <title>Carte de l'actualité</title>
+    <!-- Icône d'onglet vide : évite l'erreur 404 sur /favicon.ico -->
+    <link rel="icon" href="data:,">
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
     <style>
@@ -12,13 +14,45 @@
         body { display: flex; flex-direction: column; }
         h1 { margin: 10px 12px; font-size: 1.6em; }
         /* Fond noir = l'espace autour du globe */
+        /* Fond de l'espace : noir pur */
         #carte { flex: 1; position: relative; background: #000; }
+        /* Les étoiles, dessinées derrière la carte */
+        #etoiles { position: absolute; inset: 0; width: 100%; height: 100%; }
         /* Cases à cocher des couches, en haut à gauche de la carte */
         #couches {
             position: absolute; top: 10px; left: 10px; z-index: 1;
             background: white; padding: 6px 10px; border-radius: 4px;
             box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); font: 13px sans-serif;
         }
+        /* Échelle plus lisible sur le satellite : fond blanc, texte foncé et
+           gras, bordure en « règle » (trait en bas + petits traits aux bouts).
+           La taille ne change pas : elle est calculée par MapLibre. */
+        .maplibregl-ctrl-scale {
+            background: rgba(255, 255, 255, 0.92);
+            color: #222; font: bold 12px sans-serif;
+            border: 2px solid #222; border-top: none;
+            padding: 2px 4px 1px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+            white-space: nowrap;
+        }
+        /* Légende, en bas à gauche de la carte */
+        #legende {
+            position: absolute; bottom: 30px; left: 10px; z-index: 1;
+            background: rgba(255, 255, 255, 0.92); padding: 8px 12px; border-radius: 4px;
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); font: 13px sans-serif;
+        }
+        #legende h4 { margin: 0 0 6px; font-size: 13px; }
+        .ligne-legende { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+        /* Pastille floue qui imite les points lumineux de la carte */
+        .lueur { width: 18px; height: 18px; border-radius: 50%; flex: none; }
+        .lueur.ville { background: radial-gradient(circle, #ff5a36 25%, rgba(255, 90, 54, 0) 70%); }
+        .lueur.pays  { background: radial-gradient(circle, #4fc3ff 25%, rgba(79, 195, 255, 0) 70%); }
+        /* Dégradé de la densité : mêmes couleurs que densite.py (YlOrRd) */
+        .barre-densite {
+            width: 140px; height: 10px; border-radius: 2px;
+            background: linear-gradient(to right, #ffffcc, #fed976, #fd8d3c, #e31a1c, #800026);
+        }
+        .graduation { display: flex; justify-content: space-between; width: 140px; font-size: 11px; color: #555; }
+        .note-legende { font-size: 11px; color: #555; margin-top: 4px; }
         .popup-articles { max-height: 250px; overflow-y: auto; padding-left: 18px; margin: 0; }
         .popup-articles li { margin-bottom: 6px; }
         .popup-date { color: #777; font-size: 11px; }
@@ -27,9 +61,24 @@
 <body>
     <h1>Carte de l'actualité du Maroc</h1>
     <div id="carte">
+        <canvas id="etoiles"></canvas>
         <div id="couches">
             <label><input type="checkbox" id="voir-densite" checked> Densité</label><br>
             <label><input type="checkbox" id="voir-lieux" checked> Villes et pays</label>
+        </div>
+        <div id="legende">
+            <h4>Légende</h4>
+            <div class="ligne-legende"><span class="lueur ville"></span> Ville</div>
+            <div class="ligne-legende"><span class="lueur pays"></span> Pays</div>
+            <div class="note-legende">Plus le point est grand, plus il y a d'articles</div>
+            <div class="ligne-legende" style="margin-top: 8px">Densité d'articles</div>
+            <div class="barre-densite"></div>
+            <div class="graduation"><span>faible</span><span>forte</span></div>
+            <div class="note-legende" style="margin-top: 8px">
+                {{ nb_articles }} articles
+                {% if derniere_maj %}· dernier article le {{ derniere_maj|date:"d/m/Y à H:i" }}{% endif %}
+            </div>
+            <div class="note-legende" id="coordonnees">&nbsp;</div>
         </div>
     </div>
     <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
@@ -78,15 +127,114 @@
     },
     center: [0, 20],   // départ : la Terre entière
     zoom: 1.2,
+    attributionControl: false,   // remplacé plus bas pour ajouter nos sources
   });
-  // Boutons + / - seulement (pas de boussole)
-  carte.addControl(new maplibregl.NavigationControl({ showCompass: false }));
-  // Carte toujours vue du dessus : on interdit l'inclinaison et la rotation
-  // (clic droit + glisser, Ctrl + glisser, rotation à deux doigts)
-  carte.dragRotate.disable();
-  carte.touchZoomRotate.disableRotation();
-  carte.touchPitch.disable();
-  carte.keyboard.disableRotation();
+
+  // ---- Contrôles (en haut à droite, sauf mention contraire) ----
+  // Zoom + / − et boussole (flèche du nord)
+  // ---- Ciel étoilé derrière le globe (dessiné une seule fois, fixe) ----
+  const ciel = document.getElementById("etoiles");
+  const TEINTES = ["255,255,255", "255,255,255", "200,215,255", "255,235,200"];
+
+  function dessinerCiel() {
+    ciel.width = ciel.clientWidth;
+    ciel.height = ciel.clientHeight;
+    const pinceau = ciel.getContext("2d");
+    const nombre = Math.round(ciel.width * ciel.height / 350);
+    for (let i = 0; i < nombre; i++) {
+      // La plupart des étoiles sont minuscules et faibles…
+      let rayon = 0.4 + Math.random() * 0.5;
+      let eclat = 0.12 + Math.random() ** 3 * 0.6;
+      // …et 1 % sont un peu plus brillantes
+      if (Math.random() < 0.01) { rayon = 0.9 + Math.random() * 0.5; eclat = 0.85; }
+      const teinte = TEINTES[Math.floor(Math.random() * TEINTES.length)];
+      pinceau.fillStyle = `rgba(${teinte}, ${eclat})`;
+      pinceau.beginPath();
+      pinceau.arc(Math.random() * ciel.width, Math.random() * ciel.height, rayon, 0, 6.28);
+      pinceau.fill();
+    }
+  }
+  dessinerCiel();
+  window.addEventListener("resize", dessinerCiel);   // redessiné si la fenêtre change
+
+  carte.addControl(new maplibregl.NavigationControl({ showCompass: true }));
+  // Plein écran
+  carte.addControl(new maplibregl.FullscreenControl());
+
+  // Bouton « revenir au Maroc » : un contrôle MapLibre fait maison.
+  // Un contrôle est un objet avec onAdd (crée le bouton) et onRemove.
+  class BoutonMaroc {
+    onAdd(map) {
+      this.conteneur = document.createElement("div");
+      this.conteneur.className = "maplibregl-ctrl maplibregl-ctrl-group";
+      const bouton = document.createElement("button");
+      bouton.type = "button";
+      bouton.title = "Revenir au Maroc";
+      bouton.textContent = "MA";
+      bouton.style.fontWeight = "bold";
+      bouton.onclick = () => map.flyTo({ center: MAROC, zoom: 5.5, bearing: 0 });
+      this.conteneur.appendChild(bouton);
+      return this.conteneur;
+    }
+    onRemove() {
+      this.conteneur.remove();
+    }
+  }
+  carte.addControl(new BoutonMaroc());
+
+  // Boutons de rotation ⟲ ⟳ : utiles sur un pavé tactile, où le clic droit
+  // + glisser est difficile et la rotation à deux doigts n'existe pas
+  class BoutonsRotation {
+    onAdd(map) {
+      this.conteneur = document.createElement("div");
+      this.conteneur.className = "maplibregl-ctrl maplibregl-ctrl-group";
+      // Un bouton par sens : -30° (gauche) et +30° (droite)
+      for (const [symbole, titre, angle] of [["⟲", "Tourner à gauche", -30],
+                                             ["⟳", "Tourner à droite", 30]]) {
+        const bouton = document.createElement("button");
+        bouton.type = "button";
+        bouton.title = titre;
+        bouton.textContent = symbole;
+        bouton.style.fontSize = "18px";
+        bouton.onclick = () => map.rotateTo(map.getBearing() + angle, { duration: 400 });
+        this.conteneur.appendChild(bouton);
+      }
+      return this.conteneur;
+    }
+    onRemove() {
+      this.conteneur.remove();
+    }
+  }
+  carte.addControl(new BoutonsRotation());
+
+  // En bas, MapLibre empile les contrôles en mettant le DERNIER ajouté
+  // au-dessus : on ajoute donc les sources d'abord, puis l'échelle.
+  // Sources : Esri est ajouté automatiquement par la couche satellite
+  carte.addControl(new maplibregl.AttributionControl({
+    compact: false,
+    customAttribution: [
+      'Actualités &copy; <a href="https://mapnews.ma" target="_blank">MAP</a>',
+      'Villes &copy; <a href="https://www.geonames.org" target="_blank">GeoNames</a>',
+      'Pays : <a href="https://github.com/mledoze/countries" target="_blank">mledoze/countries</a>',
+    ],
+  }), "bottom-right");
+  // Échelle en km, juste au-dessus des sources
+  carte.addControl(new maplibregl.ScaleControl({ unit: "metric", maxWidth: 120 }), "bottom-right");
+  // Rotation : Ctrl + glisser, clic droit + glisser, Maj + flèches
+  // (réglages par défaut de MapLibre). Clic sur la boussole = revenir au nord.
+
+  // Coordonnées du curseur, affichées en bas de la légende
+  const zoneCoordonnees = document.getElementById("coordonnees");
+  carte.on("mousemove", e => {
+    const { lng, lat } = e.lngLat;
+    const ns = lat >= 0 ? "N" : "S";
+    const eo = lng >= 0 ? "E" : "O";
+    zoneCoordonnees.textContent =
+      `${Math.abs(lat).toFixed(2)}° ${ns}, ${Math.abs(lng).toFixed(2)}° ${eo}`;
+  });
+  carte.getCanvas().addEventListener("mouseleave", () => {
+    zoneCoordonnees.innerHTML = "&nbsp;";
+  });
 
   // Échappe le texte venant de l'API avant de l'insérer en HTML
   function echapper(texte) {
