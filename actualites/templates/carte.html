@@ -3,25 +3,78 @@
 <head>
     <meta charset="UTF-8">
     <title>Carte de l'actualité</title>
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
     <style>
-        #carte { height: 500px; }
+        /* Fond noir = l'espace autour du globe */
+        #carte { height: 500px; position: relative; background: #000; }
+        /* Cases à cocher des couches, en haut à gauche de la carte */
+        #couches {
+            position: absolute; top: 10px; left: 10px; z-index: 1;
+            background: white; padding: 6px 10px; border-radius: 4px;
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); font: 13px sans-serif;
+        }
         .popup-articles { max-height: 250px; overflow-y: auto; padding-left: 18px; margin: 0; }
         .popup-articles li { margin-bottom: 6px; }
         .popup-date { color: #777; font-size: 11px; }
     </style>
-    <meta name="referrer" content="strict-origin-when-cross-origin">
 </head>
 <body>
     <h1>Carte de l'actualité du Maroc</h1>
-    <div id="carte"></div>
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <div id="carte">
+        <div id="couches">
+            <label><input type="checkbox" id="voir-densite" checked> Densité</label><br>
+            <label><input type="checkbox" id="voir-villes" checked> Villes</label>
+        </div>
+    </div>
+    <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
 <script>
-  // Fond de carte centré sur le Maroc
-  const carte = L.map("carte").setView([31.8, -7.1], 6);
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    attribution: "&copy; OpenStreetMap",
-  }).addTo(carte);
+  // Emprise du Maroc : la même que EMPRISE dans densite.py
+  const OUEST = -17.5, SUD = 20.7, EST = -0.9, NORD = 36.0;
+  const MAROC = [-7.1, 31.8];   // [longitude, latitude] : ordre MapLibre
+
+  const carte = new maplibregl.Map({
+    container: "carte",
+    style: {
+      version: 8,
+      // Globe 3D quand on est loin (zoom < 3), carte plate de près (zoom > 5),
+      // avec un passage progressif entre les deux
+      projection: {
+        type: ["interpolate", ["linear"], ["zoom"],
+               3, "vertical-perspective",
+               5, "mercator"],
+      },
+      // Halo bleu de l'atmosphère autour du globe, qui disparaît en zoomant
+      sky: {
+        "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 5, 1, 7, 0],
+      },
+      light: { anchor: "map", position: [1.5, 90, 80] },
+      sources: {
+        // Images satellite Esri (gratuites, sans clé, attribution obligatoire)
+        satellite: {
+          type: "raster",
+          tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+          tileSize: 256,
+          maxzoom: 18,
+          attribution: "Images &copy; Esri, Maxar, Earthstar Geographics",
+        },
+        // Frontières et noms de lieux, transparents, posés sur le satellite
+        noms: {
+          type: "raster",
+          tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"],
+          tileSize: 256,
+          maxzoom: 18,
+        },
+      },
+      layers: [
+        { id: "satellite", type: "raster", source: "satellite" },
+        { id: "noms", type: "raster", source: "noms" },
+      ],
+    },
+    center: [0, 20],   // départ : la Terre entière
+    zoom: 1.2,
+  });
+  carte.addControl(new maplibregl.NavigationControl());
 
   // Échappe le texte venant de l'API avant de l'insérer en HTML
   function echapper(texte) {
@@ -30,62 +83,95 @@
       .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
   }
 
-  // Charge les articles d'une ville et remplit le popup du marqueur
-  async function afficherArticles(marqueur, lieu) {
-    marqueur.setPopupContent("Chargement…");
+  // Transforme la liste de /api/lieux/ en GeoJSON (format attendu par MapLibre)
+  function versGeoJSON(lieux) {
+    return {
+      type: "FeatureCollection",
+      features: lieux.map(lieu => ({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [lieu.longitude, lieu.latitude] },
+        properties: { id: lieu.id, nom_fr: lieu.nom_fr, nb: lieu.nb },
+      })),
+    };
+  }
+
+  // Contenu du popup : la liste des articles d'une ville
+  async function contenuArticles(lieu) {
     const reponse = await fetch(`/api/lieux/${lieu.id}/articles/`);
     const articles = await reponse.json();
-
     const items = articles.map(a => {
       const date = new Date(a.date_publication).toLocaleDateString("fr-FR");
       return `<li><a href="${echapper(a.lien)}" target="_blank" rel="noopener">${echapper(a.titre)}</a>
               <br><span class="popup-date">${date}</span></li>`;
     }).join("");
-
-    marqueur.setPopupContent(
-      `<b>${echapper(lieu.nom_fr)}</b> (${lieu.nb} article${lieu.nb > 1 ? "s" : ""})
-       <ul class="popup-articles">${items}</ul>`
-    );
+    return `<b>${echapper(lieu.nom_fr)}</b> (${lieu.nb} article${lieu.nb > 1 ? "s" : ""})
+            <ul class="popup-articles">${items}</ul>`;
   }
 
-  // Groupe qui contient tous les marqueurs (pour pouvoir le masquer)
-  const villes = L.layerGroup().addTo(carte);
+  carte.on("load", async () => {
+    // 1. Densité : le PNG de l'étape 4, posé par ses 4 coins
+    //    (?v=... évite que le navigateur garde une ancienne image en cache)
+    carte.addSource("densite", {
+      type: "image",
+      url: "/static/densite/densite.png?v=" + Date.now(),
+      coordinates: [[OUEST, NORD], [EST, NORD], [EST, SUD], [OUEST, SUD]],
+    });
+    // Ajoutée sous la couche "noms" pour que les noms restent lisibles
+    carte.addLayer({
+      id: "densite", type: "raster", source: "densite",
+      paint: { "raster-opacity": 0.8 },
+    }, "noms");
 
-  // Un cercle par ville, dont la taille dépend du nombre d'articles
-  async function chargerLieux() {
-    const reponse = await fetch("/api/lieux/");
-    const lieux = await reponse.json();
+    // 2. Villes : un cercle par ville, rayon selon le nombre d'articles
+    const lieux = await (await fetch("/api/lieux/")).json();
+    carte.addSource("villes", { type: "geojson", data: versGeoJSON(lieux) });
+    carte.addLayer({
+      id: "villes", type: "circle", source: "villes",
+      paint: {
+        "circle-radius": ["+", 5, ["*", 3, ["sqrt", ["get", "nb"]]]],
+        "circle-color": "#c0392b",
+        "circle-opacity": 0.6,
+        "circle-stroke-color": "#c0392b",
+        "circle-stroke-width": 2,
+      },
+    });
 
-    for (const lieu of lieux) {
-      const marqueur = L.circleMarker([lieu.latitude, lieu.longitude], {
-        radius: 5 + Math.sqrt(lieu.nb) * 3,
-        color: "#c0392b",
-        fillOpacity: 0.6,
-      }).addTo(villes);
+    // 3. Animation d'arrivée : du globe vers le Maroc (la carte devient plate)
+    carte.flyTo({ center: MAROC, zoom: 5.5, duration: 4000 });
+  });
 
-      marqueur.bindTooltip(`${lieu.nom_fr} (${lieu.nb})`);
-      marqueur.bindPopup("", { maxWidth: 350 });
-      // Les articles ne sont chargés qu'à l'ouverture du popup
-      marqueur.on("popupopen", () => afficherArticles(marqueur, lieu));
-    }
+  // Survol d'une ville : curseur main + nom de la ville
+  const infobulle = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
+  carte.on("mouseenter", "villes", e => {
+    carte.getCanvas().style.cursor = "pointer";
+    const lieu = e.features[0].properties;
+    infobulle.setLngLat(e.features[0].geometry.coordinates)
+      .setHTML(`${echapper(lieu.nom_fr)} (${lieu.nb})`).addTo(carte);
+  });
+  carte.on("mouseleave", "villes", () => {
+    carte.getCanvas().style.cursor = "";
+    infobulle.remove();
+  });
+
+  // Clic sur une ville : popup avec ses articles
+  carte.on("click", "villes", async e => {
+    const lieu = e.features[0].properties;
+    infobulle.remove();
+    const popup = new maplibregl.Popup({ maxWidth: "350px" })
+      .setLngLat(e.features[0].geometry.coordinates)
+      .setHTML("Chargement…")
+      .addTo(carte);
+    popup.setHTML(await contenuArticles(lieu));
+  });
+
+  // Cases à cocher : afficher / masquer une couche
+  function brancherCase(idCase, idCouche) {
+    document.getElementById(idCase).addEventListener("change", e => {
+      carte.setLayoutProperty(idCouche, "visibility", e.target.checked ? "visible" : "none");
+    });
   }
-
-  chargerLieux();
-
-  // Couche de densité : image PNG posée sur l'emprise du Maroc
-  // (même emprise que EMPRISE dans densite.py)
-  // ?v=... évite que le navigateur garde une ancienne image en cache
-  const densite = L.imageOverlay(
-    "/static/densite/densite.png?v=" + Date.now(),
-    [[20.7, -17.5], [36.0, -0.9]],
-    { opacity: 0.8 }
-  ).addTo(carte);
-
-  // Densité sous les cercles, pour que les cercles restent cliquables
-  densite.bringToBack();
-
-  // Bouton en haut à droite pour afficher / masquer chaque couche
-  L.control.layers(null, { "Densité": densite, "Villes": villes }).addTo(carte);
+  brancherCase("voir-densite", "densite");
+  brancherCase("voir-villes", "villes");
 </script>
 </body>
 </html>
