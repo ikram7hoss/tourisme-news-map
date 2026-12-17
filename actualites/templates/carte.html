@@ -6,8 +6,13 @@
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
     <style>
+        /* La page occupe exactement la fenêtre, sans barre de défilement :
+           le titre prend sa place, la carte prend tout le reste (flex: 1) */
+        html, body { height: 100%; margin: 0; }
+        body { display: flex; flex-direction: column; }
+        h1 { margin: 10px 12px; font-size: 1.6em; }
         /* Fond noir = l'espace autour du globe */
-        #carte { height: 500px; position: relative; background: #000; }
+        #carte { flex: 1; position: relative; background: #000; }
         /* Cases à cocher des couches, en haut à gauche de la carte */
         #couches {
             position: absolute; top: 10px; left: 10px; z-index: 1;
@@ -74,7 +79,14 @@
     center: [0, 20],   // départ : la Terre entière
     zoom: 1.2,
   });
-  carte.addControl(new maplibregl.NavigationControl());
+  // Boutons + / - seulement (pas de boussole)
+  carte.addControl(new maplibregl.NavigationControl({ showCompass: false }));
+  // Carte toujours vue du dessus : on interdit l'inclinaison et la rotation
+  // (clic droit + glisser, Ctrl + glisser, rotation à deux doigts)
+  carte.dragRotate.disable();
+  carte.touchZoomRotate.disableRotation();
+  carte.touchPitch.disable();
+  carte.keyboard.disableRotation();
 
   // Échappe le texte venant de l'API avant de l'insérer en HTML
   function echapper(texte) {
@@ -139,14 +151,12 @@
         "circle-opacity": 0.7,
       },
     });
-    // 2b. Cœur : petit point net et clair au centre du halo
+    // 2b. Cœur : petit point net, de la même couleur que le halo
     carte.addLayer({
       id: "lieux-point", type: "circle", source: "lieux",
       paint: {
-        "circle-radius": 3.5,
-        "circle-color": "#fffbe6",
-        "circle-stroke-color": couleur,
-        "circle-stroke-width": 1.5,
+        "circle-radius": 3,
+        "circle-color": couleur,
       },
     });
 
