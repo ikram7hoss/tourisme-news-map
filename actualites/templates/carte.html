@@ -48,6 +48,9 @@
     );
   }
 
+  // Groupe qui contient tous les marqueurs (pour pouvoir le masquer)
+  const villes = L.layerGroup().addTo(carte);
+
   // Un cercle par ville, dont la taille dépend du nombre d'articles
   async function chargerLieux() {
     const reponse = await fetch("/api/lieux/");
@@ -58,7 +61,7 @@
         radius: 5 + Math.sqrt(lieu.nb) * 3,
         color: "#c0392b",
         fillOpacity: 0.6,
-      }).addTo(carte);
+      }).addTo(villes);
 
       marqueur.bindTooltip(`${lieu.nom_fr} (${lieu.nb})`);
       marqueur.bindPopup("", { maxWidth: 350 });
@@ -68,6 +71,21 @@
   }
 
   chargerLieux();
+
+  // Couche de densité : image PNG posée sur l'emprise du Maroc
+  // (même emprise que EMPRISE dans densite.py)
+  // ?v=... évite que le navigateur garde une ancienne image en cache
+  const densite = L.imageOverlay(
+    "/static/densite/densite.png?v=" + Date.now(),
+    [[20.7, -17.5], [36.0, -0.9]],
+    { opacity: 0.8 }
+  ).addTo(carte);
+
+  // Densité sous les cercles, pour que les cercles restent cliquables
+  densite.bringToBack();
+
+  // Bouton en haut à droite pour afficher / masquer chaque couche
+  L.control.layers(null, { "Densité": densite, "Villes": villes }).addTo(carte);
 </script>
 </body>
 </html>

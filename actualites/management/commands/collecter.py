@@ -9,6 +9,7 @@ import time
 from datetime import datetime, timezone
 
 import feedparser
+from django.core.management import call_command
 from django.core.management.base import BaseCommand
 
 from actualites.detection import DetecteurVille
@@ -79,3 +80,6 @@ class Command(BaseCommand):
 
         heure = datetime.now().strftime("%d/%m/%Y %H:%M")
         self.stdout.write(self.style.SUCCESS(f"[{heure}] {Article.objects.count()} articles en base"))
+
+        # Recalcule la carte de densité avec les nouveaux articles
+        call_command("densite")
