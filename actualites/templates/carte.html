@@ -4,7 +4,12 @@
     <meta charset="UTF-8">
     <title>Carte de l'actualité</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-    <style>#carte { height: 500px; }</style>
+    <style>
+        #carte { height: 500px; }
+        .popup-articles { max-height: 250px; overflow-y: auto; padding-left: 18px; margin: 0; }
+        .popup-articles li { margin-bottom: 6px; }
+        .popup-date { color: #777; font-size: 11px; }
+    </style>
     <meta name="referrer" content="strict-origin-when-cross-origin">
 </head>
 <body>
@@ -12,8 +17,57 @@
     <div id="carte"></div>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
+  // Fond de carte centré sur le Maroc
   const carte = L.map("carte").setView([31.8, -7.1], 6);
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png").addTo(carte);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    attribution: "&copy; OpenStreetMap",
+  }).addTo(carte);
+
+  // Échappe le texte venant de l'API avant de l'insérer en HTML
+  function echapper(texte) {
+    return String(texte)
+      .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+  }
+
+  // Charge les articles d'une ville et remplit le popup du marqueur
+  async function afficherArticles(marqueur, lieu) {
+    marqueur.setPopupContent("Chargement…");
+    const reponse = await fetch(`/api/lieux/${lieu.id}/articles/`);
+    const articles = await reponse.json();
+
+    const items = articles.map(a => {
+      const date = new Date(a.date_publication).toLocaleDateString("fr-FR");
+      return `<li><a href="${echapper(a.lien)}" target="_blank" rel="noopener">${echapper(a.titre)}</a>
+              <br><span class="popup-date">${date}</span></li>`;
+    }).join("");
+
+    marqueur.setPopupContent(
+      `<b>${echapper(lieu.nom_fr)}</b> (${lieu.nb} article${lieu.nb > 1 ? "s" : ""})
+       <ul class="popup-articles">${items}</ul>`
+    );
+  }
+
+  // Un cercle par ville, dont la taille dépend du nombre d'articles
+  async function chargerLieux() {
+    const reponse = await fetch("/api/lieux/");
+    const lieux = await reponse.json();
+
+    for (const lieu of lieux) {
+      const marqueur = L.circleMarker([lieu.latitude, lieu.longitude], {
+        radius: 5 + Math.sqrt(lieu.nb) * 3,
+        color: "#c0392b",
+        fillOpacity: 0.6,
+      }).addTo(carte);
+
+      marqueur.bindTooltip(`${lieu.nom_fr} (${lieu.nb})`);
+      marqueur.bindPopup("", { maxWidth: 350 });
+      // Les articles ne sont chargés qu'à l'ouverture du popup
+      marqueur.on("popupopen", () => afficherArticles(marqueur, lieu));
+    }
+  }
+
+  chargerLieux();
 </script>
 </body>
 </html>
