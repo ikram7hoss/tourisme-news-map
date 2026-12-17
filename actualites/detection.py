@@ -34,7 +34,9 @@ class DetecteurVille:
 
     def __init__(self, lieux=None):
         if lieux is None:
-            lieux = Lieu.objects.filter(type="ville")
+            # Villes et pays, sauf le Maroc : il est cité dans presque tous
+            # les titres et sert de valeur par défaut
+            lieux = Lieu.objects.exclude(type="pays", nom_fr="Maroc")
         self.ville_par_nom = {}
         for lieu in lieux:
             for nom in noms_utilisables(lieu):

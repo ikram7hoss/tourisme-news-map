@@ -29,5 +29,11 @@ class DetectionVilleTests(SimpleTestCase):
     def test_resume_si_titre_vide(self):
         self.assertEqual(self.d.trouver("Le Maroc innove", "réunion à Salé"), self.sale)
 
+    def test_pays_et_capitale(self):
+        mauritanie = Lieu(nom_fr="Mauritanie", alias="Nouakchott", type="pays",
+                          latitude=0, longitude=0)
+        d = DetecteurVille([self.safi, mauritanie])
+        self.assertEqual(d.trouver("Nouakchott: réunion avec Safi"), mauritanie)
+
     def test_codes_majuscules_ignores(self):
         self.assertIsNone(self.d.trouver("Le RAK et la SLA"))

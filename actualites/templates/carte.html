@@ -24,7 +24,7 @@
     <div id="carte">
         <div id="couches">
             <label><input type="checkbox" id="voir-densite" checked> Densité</label><br>
-            <label><input type="checkbox" id="voir-villes" checked> Villes</label>
+            <label><input type="checkbox" id="voir-lieux" checked> Villes et pays</label>
         </div>
     </div>
     <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
@@ -90,7 +90,7 @@
       features: lieux.map(lieu => ({
         type: "Feature",
         geometry: { type: "Point", coordinates: [lieu.longitude, lieu.latitude] },
-        properties: { id: lieu.id, nom_fr: lieu.nom_fr, nb: lieu.nb },
+        properties: { id: lieu.id, nom_fr: lieu.nom_fr, nb: lieu.nb, type: lieu.type },
       })),
     };
   }
@@ -122,17 +122,31 @@
       paint: { "raster-opacity": 0.8 },
     }, "noms");
 
-    // 2. Villes : un cercle par ville, rayon selon le nombre d'articles
+    // 2. Villes et pays : un point lumineux par lieu
     const lieux = await (await fetch("/api/lieux/")).json();
-    carte.addSource("villes", { type: "geojson", data: versGeoJSON(lieux) });
+    carte.addSource("lieux", { type: "geojson", data: versGeoJSON(lieux) });
+
+    // Couleur selon le type : rouge pour les villes, bleu pour les pays
+    const couleur = ["match", ["get", "type"], "pays", "#4fc3ff", "#ff5a36"];
+
+    // 2a. Halo : grand cercle flou, qui grandit avec le nombre d'articles
     carte.addLayer({
-      id: "villes", type: "circle", source: "villes",
+      id: "lieux-halo", type: "circle", source: "lieux",
       paint: {
-        "circle-radius": ["+", 5, ["*", 3, ["sqrt", ["get", "nb"]]]],
-        "circle-color": "#c0392b",
-        "circle-opacity": 0.6,
-        "circle-stroke-color": "#c0392b",
-        "circle-stroke-width": 2,
+        "circle-radius": ["+", 8, ["*", 5, ["sqrt", ["get", "nb"]]]],
+        "circle-color": couleur,
+        "circle-blur": 1,          // bord complètement flou = effet lumineux
+        "circle-opacity": 0.7,
+      },
+    });
+    // 2b. Cœur : petit point net et clair au centre du halo
+    carte.addLayer({
+      id: "lieux-point", type: "circle", source: "lieux",
+      paint: {
+        "circle-radius": 3.5,
+        "circle-color": "#fffbe6",
+        "circle-stroke-color": couleur,
+        "circle-stroke-width": 1.5,
       },
     });
 
@@ -140,21 +154,21 @@
     carte.flyTo({ center: MAROC, zoom: 5.5, duration: 4000 });
   });
 
-  // Survol d'une ville : curseur main + nom de la ville
+  // Survol d'un lieu : curseur main + nom de la ville
   const infobulle = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
-  carte.on("mouseenter", "villes", e => {
+  carte.on("mouseenter", "lieux-halo", e => {
     carte.getCanvas().style.cursor = "pointer";
     const lieu = e.features[0].properties;
     infobulle.setLngLat(e.features[0].geometry.coordinates)
       .setHTML(`${echapper(lieu.nom_fr)} (${lieu.nb})`).addTo(carte);
   });
-  carte.on("mouseleave", "villes", () => {
+  carte.on("mouseleave", "lieux-halo", () => {
     carte.getCanvas().style.cursor = "";
     infobulle.remove();
   });
 
-  // Clic sur une ville : popup avec ses articles
-  carte.on("click", "villes", async e => {
+  // Clic sur un lieu : popup avec ses articles
+  carte.on("click", "lieux-halo", async e => {
     const lieu = e.features[0].properties;
     infobulle.remove();
     const popup = new maplibregl.Popup({ maxWidth: "350px" })
@@ -164,14 +178,16 @@
     popup.setHTML(await contenuArticles(lieu));
   });
 
-  // Cases à cocher : afficher / masquer une couche
-  function brancherCase(idCase, idCouche) {
+  // Cases à cocher : afficher / masquer une ou plusieurs couches
+  function brancherCase(idCase, idCouches) {
     document.getElementById(idCase).addEventListener("change", e => {
-      carte.setLayoutProperty(idCouche, "visibility", e.target.checked ? "visible" : "none");
+      for (const id of idCouches) {
+        carte.setLayoutProperty(id, "visibility", e.target.checked ? "visible" : "none");
+      }
     });
   }
-  brancherCase("voir-densite", "densite");
-  brancherCase("voir-villes", "villes");
+  brancherCase("voir-densite", ["densite"]);
+  brancherCase("voir-lieux", ["lieux-halo", "lieux-point"]);
 </script>
 </body>
 </html>

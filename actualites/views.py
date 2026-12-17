@@ -10,7 +10,7 @@ def lieux_api(request):
         Lieu.objects
         .annotate(nb=Count("article"))
         .filter(nb__gt=0)
-        .values("id", "nom_fr", "latitude", "longitude", "nb")
+        .values("id", "nom_fr", "type", "latitude", "longitude", "nb")
     )
     return JsonResponse(list(lieux), safe=False)
 
