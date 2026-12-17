@@ -18,7 +18,7 @@ from actualites.models import Lieu
 
 # Emprise du Maroc (ouest, sud, est, nord) en degrés.
 # ATTENTION : la même emprise est écrite dans carte.html (L.imageOverlay).
-EMPRISE = (-17.5, 20.7, -0.9, 36.0)
+EMPRISE = (-18.0, 20.7, -0.9, 37.0)
 PIXEL_M = 5000          # taille visée d'un pixel : 5 km
 RAYON_KM = 30           # rayon de lissage (écart-type de la gaussienne)
 DOSSIER = Path(settings.BASE_DIR) / "actualites" / "static" / "densite"
