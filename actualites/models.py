@@ -20,7 +20,9 @@ class Article(models.Model):
     ou = models.ForeignKey(Lieu, on_delete=models.CASCADE)
     resume = models.TextField(blank=True)
     date_publication = models.DateTimeField()
-    langue = models.CharField(max_length=2, choices=[('fr', 'Français'), ('ar', 'Arabe')], default ='fr' )    
+    langue = models.CharField(max_length=2, choices=[('fr', 'Français'), ('ar', 'Arabe')], default ='fr' )
+    # Rubrique du flux RSS d'origine (regional, economie, culture, monde)
+    categorie = models.CharField(max_length=20, blank=True)
     def __str__(self):
         return self.titre
 
